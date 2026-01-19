@@ -1,4 +1,4 @@
-# draft-action
+# Draft Action
 
 GitHub Action for [draft](https://github.com/linyows/draft) - A markdown template generator.
 
