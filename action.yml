@@ -1,0 +1,93 @@
+name: 'Draft Index Generator'
+description: 'Generate index files for draft documents (ADR, Design Docs, etc.)'
+author: 'linyows'
+
+branding:
+  icon: 'file-text'
+  color: 'blue'
+
+inputs:
+  templates:
+    description: |
+      Templates to generate index for (newline-separated)
+      Example:
+        templates: |
+          adr
+          design
+    required: true
+  version:
+    description: 'Draft version to use (default: latest)'
+    required: false
+    default: 'latest'
+  commit:
+    description: 'Whether to commit and push changes (default: true)'
+    required: false
+    default: 'true'
+  commit_message:
+    description: 'Custom commit message'
+    required: false
+    default: 'Update docs index by draft [skip ci]'
+  add_pattern:
+    description: 'Git add pattern for changed files (default: docs/*/README.md)'
+    required: false
+    default: 'docs/*/README.md'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Download draft
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        set -euxo pipefail
+        if [ "$VERSION" = "latest" ]; then
+          gh release download --repo linyows/draft --pattern 'draft-linux-amd64.tar.gz'
+        else
+          gh release download "$VERSION" --repo linyows/draft --pattern 'draft-linux-amd64.tar.gz'
+        fi
+        tar -xzf draft-linux-amd64.tar.gz
+        chmod +x draft-linux-amd64/draft
+        sudo mv draft-linux-amd64/draft /usr/local/bin/draft
+        rm -rf draft-linux-amd64 draft-linux-amd64.tar.gz
+        draft --version || true
+
+    - name: Generate index
+      shell: bash
+      env:
+        TEMPLATES: ${{ inputs.templates }}
+      run: |
+        set -euxo pipefail
+        while IFS= read -r template; do
+          template=$(echo "$template" | xargs)
+          [ -z "$template" ] && continue
+          echo "Generating index for: $template"
+          draft "$template" index
+        done <<< "$TEMPLATES"
+
+    - name: Check for changes
+      id: git-check
+      shell: bash
+      env:
+        ADD_PATTERN: ${{ inputs.add_pattern }}
+      run: |
+        git diff --exit-code $ADD_PATTERN || echo "changed=true" >> $GITHUB_OUTPUT
+
+    - name: Commit and push changes
+      if: steps.git-check.outputs.changed == 'true' && inputs.commit == 'true'
+      shell: bash
+      env:
+        COMMIT_MESSAGE: ${{ inputs.commit_message }}
+        ADD_PATTERN: ${{ inputs.add_pattern }}
+      run: |
+        git config --local user.email "github-actions[bot]@users.noreply.github.com"
+        git config --local user.name "github-actions[bot]"
+        git add $ADD_PATTERN
+        git commit -m "$COMMIT_MESSAGE"
+        git push origin HEAD
+
+outputs:
+  changed:
+    description: 'Whether any changes were made'
+    value: ${{ steps.git-check.outputs.changed }}

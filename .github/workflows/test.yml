@@ -1,0 +1,59 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup test environment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Download and install draft
+          gh release download --repo linyows/draft --pattern 'draft-linux-amd64.tar.gz'
+          tar -xzf draft-linux-amd64.tar.gz
+          chmod +x draft-linux-amd64/draft
+          sudo mv draft-linux-amd64/draft /usr/local/bin/draft
+          rm -rf draft-linux-amd64 draft-linux-amd64.tar.gz
+
+          # Initialize draft
+          draft init
+
+          # Create test documents
+          draft adr "Test ADR Document"
+          draft design "Test Design Document"
+
+      - name: Run draft-action
+        uses: ./
+        with:
+          templates: |
+            adr
+            design
+          commit: 'false'
+
+      - name: Verify index files were generated
+        run: |
+          echo "=== Checking generated files ==="
+
+          if [ ! -f "docs/adrs/README.md" ]; then
+            echo "ERROR: docs/adrs/README.md was not generated"
+            exit 1
+          fi
+          echo "✓ docs/adrs/README.md exists"
+          cat docs/adrs/README.md
+
+          if [ ! -f "docs/design/README.md" ]; then
+            echo "ERROR: docs/design/README.md was not generated"
+            exit 1
+          fi
+          echo "✓ docs/design/README.md exists"
+          cat docs/design/README.md
+
+          echo "=== All tests passed ==="
